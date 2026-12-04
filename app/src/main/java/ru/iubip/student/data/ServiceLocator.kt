@@ -25,6 +25,12 @@ object ServiceLocator {
     @Volatile
     private var groupsRepository: GroupsRepository? = null
 
+    @Volatile
+    private var settingsStore: SettingsStore? = null
+
+    @Volatile
+    private var notificationScheduler: NotificationScheduler? = null
+
     /**
      * Переключатель источника расписания: `false` (по умолчанию) → локальные тестовые
      * данные [RawScheduleSource] из `res/raw`, `true` → живое расписание через шлюз
@@ -40,6 +46,21 @@ object ServiceLocator {
     fun cacheStore(context: Context): ScheduleCacheStore {
         return cacheStore ?: synchronized(this) {
             cacheStore ?: ScheduleCacheStore(context.applicationContext).also { cacheStore = it }
+        }
+    }
+
+    /** Настройки — отдельные SharedPreferences `settings`, не кеш расписания. */
+    fun settingsStore(context: Context): SettingsStore {
+        return settingsStore ?: synchronized(this) {
+            settingsStore ?: SettingsStore(context.applicationContext).also { settingsStore = it }
+        }
+    }
+
+    /** Планировщик напоминаний (точные alarms + BroadcastReceiver). */
+    fun notificationScheduler(context: Context): NotificationScheduler {
+        return notificationScheduler ?: synchronized(this) {
+            notificationScheduler ?: NotificationScheduler(context.applicationContext)
+                .also { notificationScheduler = it }
         }
     }
 

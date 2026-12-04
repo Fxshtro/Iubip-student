@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -14,8 +15,11 @@ import kotlinx.coroutines.launch
 import ru.iubip.student.data.CachedScheduleRepository
 import ru.iubip.student.data.CalendarAvailability
 import ru.iubip.student.data.DayAvailability
+import ru.iubip.student.data.NotificationScheduler
 import ru.iubip.student.data.ScheduleRepository
 import ru.iubip.student.data.ServiceLocator
+import ru.iubip.student.data.SettingsStore
+import ru.iubip.student.data.SettingsStore.Settings
 import ru.iubip.student.data.model.Day
 import ru.iubip.student.data.source.ScheduleTable
 import ru.iubip.student.data.source.WeekSchedule
@@ -113,6 +117,8 @@ class ScheduleViewModel(
     private val today: () -> LocalDate = { LocalDate.now() },
     initialState: ScheduleUiState = ScheduleUiState(group = group),
     private val clock: () -> Long = { System.currentTimeMillis() },
+    private val settingsStore: SettingsStore? = null,
+    private val notificationScheduler: NotificationScheduler? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(initialState)
@@ -125,6 +131,35 @@ class ScheduleViewModel(
     init {
         // Уже есть загруженная таблица (тест) — не трогаем репозиторий.
         if (initialState.weeks.isEmpty()) load()
+        // Настройки уведомлений: включение/выключение и смена времени напоминания
+        // перепланируют alarms по уже загруженной таблице. Ничего не дёргаем в фоне.
+        settingsStore?.flow?.let { flow ->
+            viewModelScope.launch {
+                var previous = flow.value
+                flow.collectLatest { settings ->
+                    if (previous != settings) {
+                        applyReminderSettings(previous, settings)
+                        previous = settings
+                    }
+                }
+            }
+        }
+    }
+
+    private fun applyReminderSettings(previous: Settings, settings: Settings) {
+        val scheduler = notificationScheduler ?: return
+        if (!settings.notificationsEnabled) {
+            scheduler.cancelAll()
+            return
+        }
+        val table = _uiState.value.table
+        if (table.weeks.isNotEmpty() && (
+                !previous.notificationsEnabled ||
+                    previous.remindBeforeMinutes != settings.remindBeforeMinutes
+                )
+        ) {
+            scheduler.schedule(table, settings.remindBeforeMinutes)
+        }
     }
 
     /** Время последней успешной загрузки (мс) — для попапа индикатора. */
@@ -137,6 +172,7 @@ class ScheduleViewModel(
             val currentGroup = _uiState.value.group
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             val cachedRepo = repository as? CachedScheduleRepository
+            val allowNetwork = settingsStore?.get()?.refreshOnStart ?: true
 
             fun applyTable(table: ScheduleTable) {
                 val now = today()
@@ -154,8 +190,12 @@ class ScheduleViewModel(
             }
 
             if (cachedRepo != null) {
-                // Двухфазная загрузка: сразу показываем кеш, затем обновляем из сети.
-                val result = cachedRepo.loadWithStatus(currentGroup) { outcome ->
+                // Двухфазная загрузка: сразу показываем кеш, затем обновляем из сети
+                // (только если refreshOnStart включён).
+                val result = cachedRepo.loadDetailed(
+                    group = currentGroup,
+                    allowNetwork = allowNetwork,
+                ) { outcome ->
                     when (outcome) {
                         is CachedScheduleRepository.LoadOutcome.Fresh -> {
                             lastUpdatedAt = clock()
@@ -170,7 +210,19 @@ class ScheduleViewModel(
                         }
                     }
                 }
-                result.onSuccess(::applyTable).onFailure { error ->
+                result.onSuccess { loaded ->
+                    applyTable(loaded.table)
+                    // Планируем ТОЛЬКО при реальном изменении расписания, полученном
+                    // из сети, и только если уведомления включены.
+                    if (loaded.fromNetwork && loaded.changed &&
+                        settingsStore?.get()?.notificationsEnabled == true
+                    ) {
+                        notificationScheduler?.schedule(
+                            loaded.table,
+                            settingsStore.get().remindBeforeMinutes,
+                        )
+                    }
+                }.onFailure { error ->
                     _uiState.update { state ->
                         state.copy(
                             isLoading = false,
@@ -314,6 +366,8 @@ class ScheduleViewModel(
                     ScheduleViewModel(
                         repository = ServiceLocator.scheduleRepository(applicationContext),
                         group = group,
+                        settingsStore = ServiceLocator.settingsStore(applicationContext),
+                        notificationScheduler = ServiceLocator.notificationScheduler(applicationContext),
                     )
                 }
             }

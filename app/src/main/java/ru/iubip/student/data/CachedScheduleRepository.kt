@@ -31,6 +31,23 @@ class CachedScheduleRepository(
         data object Waiting : LoadOutcome
     }
 
+    /**
+     * Результат одной успешной загрузки: таблица, была ли она реально изменена
+     * относительно кеша, и был ли ответ получен из сети.
+     *
+     * Изменение определяется по хэшу сырого JSON: планировать напоминания имеет
+     * смысл только тогда, когда расписание действительно обновилось, а не при
+     * каждом запуске/открытии экрана.
+     */
+    data class Loaded(
+        val table: ScheduleTable,
+        val fromNetwork: Boolean,
+        val changed: Boolean,
+    )
+
+    /** Хэш последнего успешно загруженного ответа (сырой JSON). */
+    fun lastRawHash(group: String): Int? = cache.read(group)?.raw?.hashCode()
+
     /** Кеш группы (сырой JSON + время), если есть. */
     fun cached(group: String): ScheduleCacheStore.CachedSchedule? = cache.read(group)
 
@@ -43,7 +60,20 @@ class CachedScheduleRepository(
         group: String,
         onOutcome: (LoadOutcome) -> Unit,
     ): Result<ScheduleTable> = withContext(Dispatchers.IO) {
+        loadDetailed(group, onOutcome = onOutcome).map { it.table }
+    }
+
+    /**
+     * То же, что [loadWithStatus], но с информацией об изменениях — используется
+     * для планирования уведомлений.
+     */
+    suspend fun loadDetailed(
+        group: String,
+        allowNetwork: Boolean = true,
+        onOutcome: (LoadOutcome) -> Unit,
+    ): Result<Loaded> = withContext(Dispatchers.IO) {
         val cached = cache.read(group)
+        val cachedHash = cached?.raw?.hashCode()
         if (cached != null) {
             runCatching { JsonScheduleParser.parseAll(cached.raw, group) }
                 .onSuccess { onOutcome(LoadOutcome.Stale(cached.updatedAt)) }
@@ -51,11 +81,27 @@ class CachedScheduleRepository(
             onOutcome(LoadOutcome.Waiting)
         }
 
+        if (!allowNetwork) {
+            return@withContext if (cached != null) {
+                runCatching { JsonScheduleParser.parseAll(cached.raw, group) }
+                    .map { Loaded(it, fromNetwork = false, changed = false) }
+            } else {
+                Result.failure(IllegalStateException("Нет сохранённого расписания"))
+            }
+        }
+
         val fresh = remote.table(group)
         fresh.fold(
             onSuccess = { table ->
                 onOutcome(LoadOutcome.Fresh)
-                Result.success(table)
+                val newHash = cache.read(group)?.raw?.hashCode()
+                Result.success(
+                    Loaded(
+                        table = table,
+                        fromNetwork = true,
+                        changed = cachedHash == null || newHash != cachedHash,
+                    ),
+                )
             },
             onFailure = { error ->
                 if (cached != null) {
@@ -63,12 +109,14 @@ class CachedScheduleRepository(
                         .fold(
                             onSuccess = { table ->
                                 onOutcome(LoadOutcome.Stale(cached.updatedAt))
-                                Result.success(table)
+                                Result.success(
+                                    Loaded(table, fromNetwork = false, changed = false),
+                                )
                             },
-                            onFailure = { Result.failure<ScheduleTable>(error) },
+                            onFailure = { Result.failure<Loaded>(error) },
                         )
                 } else {
-                    Result.failure<ScheduleTable>(error)
+                    Result.failure<Loaded>(error)
                 }
             },
         )

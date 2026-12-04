@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -38,8 +39,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ru.iubip.student.R
 import ru.iubip.student.data.model.ClassPair
@@ -91,7 +96,7 @@ fun ScheduleScreen(
         key = startGroup,
         factory = ScheduleViewModel.factory(context.applicationContext, startGroup),
     )
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val state by viewModel.uiState.collectAsState()
     val window = windowWidthSizeClass.toIubipWindowInfo()
         .let { IubipWindowInfo.of(currentWindowWidthDp()) }
 
@@ -170,6 +175,32 @@ fun ScheduleContent(
     val scope = rememberCoroutineScope()
     val today = LocalDate.now()
     val compact = window.isWide
+
+    // Статус пар обновляется раз в минуту ТОЛЬКО пока экран в фронте.
+    // ON_PAUSE снимает effect — в фоне таймера нет.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var foreground by remember { mutableStateOf(true) }
+    var nowTime by remember { mutableStateOf(LocalTime.now()) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    nowTime = LocalTime.now()
+                    foreground = true
+                }
+                Lifecycle.Event.ON_PAUSE -> foreground = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(foreground) {
+        while (foreground) {
+            delay(60_000)
+            nowTime = LocalTime.now()
+        }
+    }
 
     // Дата, выбранная в календаре, применяется к экрану, когда лист уже уехал вниз.
     // Порядок важен: лист монтирует свой `rememberSaveable`-состояние (`show()`), а если
@@ -287,6 +318,7 @@ fun ScheduleContent(
                 CalendarWithPairs(
                     state = state,
                     today = today,
+                    nowTime = nowTime,
                     compact = compact,
                     onDateClick = onDateClick,
                     modifier = Modifier.fillMaxSize(),
@@ -295,6 +327,9 @@ fun ScheduleContent(
                 PairList(
                     pairs = state.selectedDay?.pairs.orEmpty(),
                     availability = state.selectedAvailability,
+                    selectedDate = state.selectedDate,
+                    today = today,
+                    nowTime = nowTime,
                     compact = compact,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -347,6 +382,7 @@ fun ScheduleContent(
 private fun CalendarWithPairs(
     state: ScheduleUiState,
     today: LocalDate,
+    nowTime: LocalTime,
     compact: Boolean,
     onDateClick: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
@@ -375,7 +411,11 @@ private fun CalendarWithPairs(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 itemsIndexed(pairs, key = { index, pair -> "${index}-${pair.slot}-${pair.subject}" }) { index, pair ->
-                    PairCard(pair = pair, compact = compact)
+                    PairCard(
+                        pair = pair,
+                        compact = compact,
+                        status = pairStatus(pair, state.selectedDate, today, nowTime),
+                    )
                 }
             }
         } else if (state.selectedAvailability.isSelectable) {
@@ -420,6 +460,9 @@ private fun CalendarButton(visible: Boolean, onClick: () -> Unit) {
 private fun PairList(
     pairs: List<ClassPair>,
     availability: ru.iubip.student.data.DayAvailability,
+    selectedDate: LocalDate?,
+    today: LocalDate,
+    nowTime: LocalTime,
     compact: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -442,7 +485,11 @@ private fun PairList(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         itemsIndexed(pairs, key = { index, pair -> "${index}-${pair.slot}-${pair.subject}" }) { index, pair ->
-            PairCard(pair = pair, compact = compact)
+            PairCard(
+                pair = pair,
+                compact = compact,
+                status = pairStatus(pair, selectedDate, today, nowTime),
+            )
         }
     }
 }

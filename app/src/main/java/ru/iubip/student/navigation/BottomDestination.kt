@@ -11,6 +11,7 @@ import ru.iubip.student.ui.icons.PhosphorIcons
 object Routes {
     const val SCHEDULE = "schedule"
     const val PROFILE = "profile"
+    const val SETTINGS = "settings"
 }
 
 /**
@@ -41,5 +42,12 @@ enum class BottomDestination(
         contentDescriptionRes = R.string.cd_icon_profile,
         icon = PhosphorIcons.Thin.UserCircle,
         iconSelected = PhosphorIcons.Fill.UserCircle,
+    ),
+    SETTINGS(
+        route = Routes.SETTINGS,
+        labelRes = R.string.nav_settings,
+        contentDescriptionRes = R.string.cd_icon_settings,
+        icon = PhosphorIcons.Thin.Gear,
+        iconSelected = PhosphorIcons.Fill.Gear,
     ),
 }

@@ -11,6 +11,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import ru.iubip.student.data.ThemeMode
 
 /**
  * Светлая и тёмная цветовые схемы приложения.
@@ -111,22 +112,30 @@ object IubipTheme {
 }
 
 /**
- * @param darkTheme следует системной теме телефона (переопределяется только для превью).
+ * @param themeMode системная (как было), светлая или тёмная принудительно.
+ * @param darkTheme явный override для превью: если задан, имеет приоритет над [themeMode]
+ *   (существующие `@Preview` с тёмной темой продолжают работать).
  */
 @Composable
 fun IubipAppTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    darkTheme: Boolean? = null,
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = if (darkTheme) DarkColors else LightColors
-    val extraColors = if (darkTheme) DarkExtraColors else LightExtraColors
+    val dark = darkTheme ?: when (themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+    val colorScheme = if (dark) DarkColors else LightColors
+    val extraColors = if (dark) DarkExtraColors else LightExtraColors
     val view = LocalView.current
     if (!view.isInEditMode) {
         val window = (view.context as? Activity)?.window
         if (window != null) {
             WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = !darkTheme
-                isAppearanceLightNavigationBars = !darkTheme
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
             }
         }
     }

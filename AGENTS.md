@@ -12,6 +12,8 @@ Android-приложение (студенческий проект ИУБиП).
 > Профиль (`ProfileSample.kt`) — тестовые ФИО и поля, источником позже станет Moodle.
 > **Выбор группы не сохраняется как настройка**; на диск пишется только кеш публичного
 > расписания, чтобы оно работало офлайн.
+> **Настройки** (уведомления, обновление, тема) хранятся отдельно — в SharedPreferences
+> `settings` (см. раздел «Настройки и уведомления»).
 
 ## Стек и версии
 
@@ -54,7 +56,7 @@ Android-приложение (студенческий проект ИУБиП).
         ├── java/ru/iubip/student/
         │   ├── MainActivity.kt            # ComponentActivity + enableEdgeToEdge + IubipApp()
         │   ├── navigation/
-        │   │   └── BottomDestination.kt   # Routes ("schedule", "profile") + enum пунктов меню
+        │   │   └── BottomDestination.kt   # Routes ("schedule", "profile", "settings") + enum пунктов меню
         │   ├── data/                      # слой данных (экран его не знает)
         │   │   ├── ScheduleRepository.kt          # interface: schedule(group) + table(group)
         │   │   ├── DefaultScheduleRepository.kt   # источник → JSON → парсер
@@ -64,6 +66,9 @@ Android-приложение (студенческий проект ИУБиП).
         │   │   ├── CalendarAvailability.kt        # доступность дат для календаря (чистые функции)
         │   │   ├── BellSchedule.kt                # ТАБЛИЦА ЗВОНОКОВ (единственное место)
         │   │   ├── ServiceLocator.kt              # ручной DI: репозиторий по Context
+        │   │   ├── SettingsStore.kt               # SharedPreferences settings: 4 настройки + ThemeMode
+        │   │   ├── NotificationScheduler.kt       # AlarmManager + чистые функции remindersFor()
+        │   │   └── ClassReminderReceiver.kt       # BroadcastReceiver + канал class_reminders
         │   │   ├── model/Schedule.kt              # data class Day, data class ClassPair
         │   │   └── source/
         │   │       ├── ScheduleSource.kt          # fun interface: строку JSON → suspend load(group)
@@ -82,6 +87,8 @@ Android-приложение (студенческий проект ИУБиП).
         │       ├── icons/
         │       │   └── PhosphorIcons.kt           # ImageVector-иконки Phosphor (thin/regular/fill)
         │       ├── screens/
+        │       │   ├── settings/
+        │       │   │   └── SettingsScreen.kt      # третий экран: уведомления/обновление/тема
         │       │   ├── profile/
         │       │   │   ├── ProfileScreen.kt       # экран «О себе» + @Preview
         │       │   │   └── ProfileSample.kt       # Profile + тестовые данные SampleProfile
@@ -92,6 +99,7 @@ Android-приложение (студенческий проект ИУБиП).
         │       │       ├── FreshnessIndicator.kt  # индикатор Fresh/Stale/Waiting + диалог объяснения
         │       │       ├── WeekDayStrip.kt        # лента недели Пн..Вс на HorizontalPager, одна страница = неделя
         │       │       ├── PairCard.kt            # карточка пары + formatRange()
+        │       │       ├── PairStatus.kt          # прошедшая/идущая/будущая пара (чистая функция)
         │       │       └── calendar/              # лист календаря
         │       │           ├── CalendarSheet.kt        # CalendarSheetContent (заголовок, стрелки, пейджер месяцев)
         │       │           ├── CalendarComponents.kt   # MonthArrowButton, MonthWeekdayHeader, DayCell, WeekRow, легенда
@@ -180,8 +188,7 @@ Android-приложение (студенческий проект ИУБиП).
   «Монолитной серой» заливкой UI-календарь рисует именно `UNAVAILABLE`; `AVAILABLE_EMPTY`
   показывается как доступный день с пустым расписанием («Пар нет»).
 - **Тесты.** `app/src/test/java/...`, JUnit4 (`junit:junit:4.13.2` из version catalog), без Android
-  и Robolectric: `./gradlew testDebugUnitTest` (**35 тестов**: 28 по данным + 6 по ViewModel
-  + 1 новый `ScheduleViewModelSelectGroupTest` на метод `selectGroup`).
+  и Robolectric: `./gradlew testDebugUnitTest` (**43 теста**: 35 исходных + 8 новых (PairStatusTest, NotificationSchedulerTest)).
   `ScheduleViewModelTest` — единственный, что зависит от `viewModelScope`: там подменяется
   `Dispatchers.Main` через `kotlinx-coroutines-test` (testImplementation, см. version catalog)
   и в ViewModel подаётся `initialState` с уже загруженной таблицей. Тесты разбора читают настоящий файл
@@ -335,8 +342,10 @@ compact, inlineSubtitle, topGap, onTitleClick, titleIcon, titleIconContentDescri
   вернётся прямоугольная подсветка вокруг кнопки.
 - **Иконки панели — свои Phosphor, не Material.** `BottomDestination.icon` (thin) для
   неактивного состояния и `iconSelected` (fill) для активного. Расписание —
-  `CalendarDots` (календарь с точками), профиль — `UserCircle` (персона в круге), как
-  в референсе интерфейса. Material Icons в проекте больше не используются.
+  `CalendarDots` (календарь с точками), профиль — `UserCircle` (персона в круге),
+  настройки — `Gear` (шестерёнка), как в референсе интерфейса. Порядок пунктов:
+  `SCHEDULE, PROFILE, SETTINGS` (настройки последними). Material Icons в проекте
+  больше не используются.
 - **Клики без стандартной ряби.** И в панели, и в чипах дней недели используется
   `clickable(interactionSource = null, indication = null)`: Android не должен рисовать
   прямоугольный отклик нажатия поверх наших скруглённых плашек.
@@ -389,7 +398,7 @@ compact, inlineSubtitle, topGap, onTitleClick, titleIcon, titleIconContentDescri
 Если нужного нет — создать и вписать сюда. Если похожий есть — расширить существующий.
 
 ### 6. Экраны — по одному файлу в своём пакете
-- `ui/screens/schedule/` и `ui/screens/profile/`. Никаких «заглушек в общем файле»,
+- `ui/screens/schedule/`, `ui/screens/profile/` и `ui/screens/settings/`. Никаких «заглушек в общем файле»,
   никаких фасадов вида `SomethingCompat.kt` для обхода ошибок импорта — менять импорт в `MainActivity`.
 - Имя функции экрана должно быть уникальным в проекте (`ScheduleScreen`, `ProfileScreen`).
 
@@ -625,11 +634,13 @@ Hex-цветов в файлах профиля нет. Заглушка ава�
 | `ic_phosphor_caret_left_regular.xml`, `ic_phosphor_caret_right_regular.xml` | regular | стрелки месяца в календаре |
 | `ic_phosphor_caret_down_regular.xml` | regular | стрелка «вниз» в шапке — выбор группы |
 | `ic_phosphor_x_regular.xml` | regular | закрыть лист календаря |
+| `ic_phosphor_gear.xml`, `ic_phosphor_gear_regular.xml`, `ic_phosphor_gear_fill.xml` | thin/regular/fill | «Настройки» (неактивное/базовое/активное) |
+| `ic_phosphor_bell.xml`, `ic_phosphor_bell_regular.xml`, `ic_phosphor_bell_fill.xml` | thin/regular/fill | уведомления (иконка канала/настроек) |
 
 В Kotlin они обёрнуты в `ImageVector` в `ui/icons/PhosphorIcons.kt`:
 `PhosphorIcons.Thin.CalendarBlank` / `.User`, `PhosphorIcons.Fill.CalendarBlank` / `.User`,
 `PhosphorIcons.Regular.CalendarBlank` / `.User` / `.ChalkboardTeacher` / `.Door` / `.Clock` /
-`.CaretLeft` / `.CaretRight` / `.CaretDown` / `.X`.
+`.CaretLeft` / `.CaretRight` / `.CaretDown` / `.X` / `.Gear` / `.Bell`.
 Используются как обычные Material-иконки: `Icon(PhosphorIcons.Fill.User, null, tint = ...)`.
 pathData продублирован в `PhosphorIcons.kt` и в `res/drawable` — при добавлении иконки
 обновлять обе стороны (в конце `PhosphorIcons.kt` есть `PhosphorPathData`).
@@ -648,6 +659,12 @@ pathData продублирован в `PhosphorIcons.kt` и в `res/drawable` �
 `outOfMonth` НЕ должен блокировать тап. Если 26–31 октября есть в выложенном расписании,
 пользователь должен выбрать их прямо с листа ноября. `outOfMonth` влияет только на
 приглушённый цвет цифры и `contentDescription` («другой месяц»).
+
+**Верстка экрана настроек.** Карточка секции имеет горизонтальный padding 20 dp.
+Строки с иконкой: иконка 24 dp + зазор 12 dp, текст начинается со смещением 36 dp.
+Подписи и чипы в `ChoiceGroup` смещены на те же 36 dp — левые края всех текстов
+внутри карточки совпадают. Чипы при этом занимают полную ширину карточки (без
+дополнительного `start`-padding), иначе «20 мин» переносится по буквам.
 
 ## Выбор группы по стрелке в шапке
 
@@ -741,9 +758,65 @@ Node.js 18+). Запуск: `node gateway/server.js`, порт `3000` или `PO
   (`StatusOkLight/Dark`, `StatusWarningLight/Dark`) и доступны как `IubipTheme.colors.statusOk` /
   `.statusWarning`. В экранах HEX-кодов нет.
 
+## Настройки и уведомления
+
+### Навигация
+Третий маршрут `Routes.SETTINGS = "settings"` добавлен в `BottomDestination` **последним**:
+порядок `SCHEDULE, PROFILE, SETTINGS` — в нижней панели «Настройки» третий справа, в боковом
+рейле горизонтали/планшета — последний вниз. `startDestination` остаётся `"schedule"`.
+Разрешение `POST_NOTIFICATIONS` НЕ запрашивается при старте; запрос происходит только по
+тапу на переключатель «Напоминания о парах». При отказе переключатель возвращается в выкл
+и показывается Snackbar.
+
+### Хранилище `SettingsStore`
+Отдельные SharedPreferences `settings` (НЕ `schedule_cache`). Поля `Settings`:
+`notificationsEnabled` (по умолчанию `true`), `remindBeforeMinutes` (по умолчанию **10**,
+допустимо 5/10/15/20), `refreshOnStart` (по умолчанию `true`), `themeMode` (`ThemeMode.SYSTEM`
+по умолчанию; `LIGHT` / `DARK` принудительно). Enum `ThemeMode` лежит в `data/SettingsStore.kt`
+(избегаем цикла `data → ui → data`). Публичные методы `flow()` / `get()` и `set...`;
+Compose подписывается через `collectAsState()`. `IubipAppTheme(themeMode: ThemeMode)` применяет
+тему сразу (превью по-прежнему используют `darkTheme = true/false` как override).
+
+### Уведомления
+- Канал `CHANNEL_ID = "class_reminders"`, имя «Напоминания о парах», `IMPORTANCE_HIGH`,
+  описание. Создаётся при запуске (`NotificationChannels.ensure`) и в `ClassReminderReceiver`.
+- Разрешение: `POST_NOTIFICATIONS` на Android 13+. Для точных alarm'ов выбран
+  `SCHEDULE_EXACT_ALARM` (не `USE_EXACT_ALARM`): приложение должно уведомлять о паре
+  в конкретное время, но разрешение остаётся под контролем пользователя. Перед
+  `setExactAndAllowWhileIdle` проверяется `canScheduleExactAlarms()`.
+- Планирование: `NotificationScheduler` → `AlarmManager.setExactAndAllowWhileIdle` →
+  `ClassReminderReceiver` → уведомление «Пара скоро» / «Через N минут: предмет, аудитория».
+  ID стабильный: дата + номер пары + хэш предмета.
+- Окно планирования — **ближайшие 24 часа**; `remindersFor(table, minutes, now)` — чистая
+  функция с инъекцией времени. Планируются только пары, которые ещё не начались;
+  пары с `start == LocalTime.MIN` (время 00:00) пропускаются; напоминание в прошлом
+  не ставится. **Правило: уведомления не на прошедшие пары.**
+- Перепланирование происходит ТОЛЬКО при реальном изменении расписания из сети:
+  `CachedScheduleRepository.loadDetailed()` сравнивает хэш сырого JSON кеша и ответа
+  (`Loaded.changed`). Простое открытие экрана/запуск alarms не перепланирует.
+  При выключении уведомлений и при смене времени напоминания — `cancelAll()` +
+  перепланирование по уже загруженной таблице. `cancelAll()` перебирает только
+  сохранённые ID (перебор 2^21 ID блокирует главный поток и вызывает ANR).
+- `refreshOnStart = false` → `loadDetailed(allowNetwork = false)`: сеть не дёргается,
+  показывается кеш со статусом `Stale`.
+
+### Визуальный статус пар
+`PairStatus` (`ui/screens/schedule/PairStatus.kt`) — чистая функция
+`pairStatus(pair, selectedDate, nowDate, nowTime)`: `PAST` (`end < now`, alpha 0.45),
+`ONGOING` (`start <= now <= end`, акцентная обводка 1 dp из `IubipTheme.colors.primary`),
+`UPCOMING` (без изменений). Статус считается **только если `selectedDate == сегодня`**;
+для остальных дней все пары обычные. Время обновляется раз в 60 секунд, пока экран
+в фронте (`Lifecycle.Event.ON_RESUME` / `ON_PAUSE` + `LaunchedEffect` с `delay(60_000)`),
+в фоне таймера нет. Текст карточек и иконки не меняются.
+
+### Тесты
+Добавлены `NotificationSchedulerTest` (окно 24 ч, прошедшие, 00:00, стабильный ID)
+и `PairStatusTest` (границы `start`/`end`, другой день, без времени). Итого **43 теста**,
+все зелёные.
+
 ## Ограничения текущего этапа
 
-Нет моделей данных профиля из Moodle, уведомлений, цветовых пометок типа занятия и логина LMS
+Нет моделей данных профиля из Moodle, цветовых пометок типа занятия и логина LMS
 (отдельная задача). `ProfileScreen` — тестовые данные из `ProfileSample.kt`. Выбор группы
 по стрелке не сохраняется как настройка; сохраняется только кеш публичного расписания
 для работы без сети.

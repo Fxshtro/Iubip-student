@@ -14,6 +14,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -43,18 +48,40 @@ private val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm"
  *
  * @param pair пара для отображения
  * @param compact плотная карточка для горизонтали/планшета
+ * @param status визуальный статус пары (только для сегодняшнего дня)
  */
 @Composable
 fun PairCard(
     pair: ClassPair,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    status: PairStatus = PairStatus.UPCOMING,
 ) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val timeRange = formatRange(pair.start, pair.end)
+    val cardAlpha = if (status == PairStatus.PAST) 0.45f else 1f
+    val accent = MaterialTheme.colorScheme.primary
 
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .alpha(cardAlpha)
+            // Акцентная обводка 1 dp только у идущей сейчас пары; текста и иконок не трогаем.
+            .then(
+                if (status == PairStatus.ONGOING) {
+                    Modifier.drawBehind {
+                        drawRoundRect(
+                            color = accent,
+                            style = Stroke(width = 1.dp.toPx()),
+                            cornerRadius = CornerRadius(
+                                IubipShapes.Card.topStart.toPx(size, this),
+                            ),
+                        )
+                    }
+                } else {
+                    Modifier
+                },
+            ),
         shape = IubipShapes.Card,
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 0.dp,

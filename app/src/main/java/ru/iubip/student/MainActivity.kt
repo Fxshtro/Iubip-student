@@ -19,8 +19,10 @@ import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -29,10 +31,14 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import ru.iubip.student.navigation.BottomDestination
 import ru.iubip.student.navigation.Routes
+import ru.iubip.student.data.NotificationChannels
+import ru.iubip.student.data.ServiceLocator
+import ru.iubip.student.data.SettingsStore
 import ru.iubip.student.ui.components.IubipBottomBar
 import ru.iubip.student.ui.components.IubipSideBar
 import ru.iubip.student.ui.screens.profile.ProfileScreen
 import ru.iubip.student.ui.components.toIubipWindowInfo
+import ru.iubip.student.ui.screens.settings.SettingsScreen
 import ru.iubip.student.ui.screens.schedule.ScheduleScreen
 import ru.iubip.student.ui.theme.IubipAppTheme
 
@@ -40,9 +46,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // Канал живёт всё время жизни приложения (создаётся идемпотентно).
+        NotificationChannels.ensure(this)
         setContent {
-            IubipAppTheme {
-                IubipApp()
+            val context = LocalContext.current.applicationContext
+            val settingsStore = remember { ServiceLocator.settingsStore(context) }
+            val settings by settingsStore.flow.collectAsStateWithLifecycle()
+            IubipAppTheme(themeMode = settings.themeMode) {
+                IubipApp(settingsStore = settingsStore)
             }
         }
     }
@@ -66,7 +77,7 @@ class MainActivity : ComponentActivity() {
  */
 @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
 @Composable
-fun IubipApp() {
+fun IubipApp(settingsStore: SettingsStore) {
     val context = LocalContext.current
     // Единственная точка, где размер окна превращается в класс ширины.
     val widthSizeClass = if (context is Activity) {
@@ -75,7 +86,7 @@ fun IubipApp() {
         // Превью/тесты без Activity: телефон в портрете по умолчанию.
         WindowWidthSizeClass.Compact
     }
-    IubipAppContent(windowWidthSizeClass = widthSizeClass)
+    IubipAppContent(windowWidthSizeClass = widthSizeClass, settingsStore = settingsStore)
 }
 
 /**
@@ -84,8 +95,19 @@ fun IubipApp() {
  * @param windowWidthSizeClass класс ширины окна: от него зависит панель навигации
  */
 @Composable
-fun IubipAppContent(windowWidthSizeClass: WindowWidthSizeClass) {
+fun IubipAppContent(
+    windowWidthSizeClass: WindowWidthSizeClass,
+    settingsStore: SettingsStore,
+) {
     val navController = rememberNavController()
+    val context = LocalContext.current.applicationContext
+    val scheduler = remember { ServiceLocator.notificationScheduler(context) }
+    val reschedule: () -> Unit = {
+        // ViewModel расписания подписан на изменения настроек и сам перепланирует
+        // alarms по уже загруженной таблице. Здесь только отмена при выключении,
+        // чтобы не дублировать источник истины о расписании.
+        if (!settingsStore.get().notificationsEnabled) scheduler.cancelAll()
+    }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     val currentRoute = BottomDestination.entries
@@ -114,6 +136,13 @@ fun IubipAppContent(windowWidthSizeClass: WindowWidthSizeClass) {
         ) {
             composable(Routes.SCHEDULE) { ScheduleScreen(windowWidthSizeClass = windowWidthSizeClass) }
             composable(Routes.PROFILE) { ProfileScreen(windowWidthSizeClass = windowWidthSizeClass) }
+            composable(Routes.SETTINGS) {
+                SettingsScreen(
+                    settingsStore = settingsStore,
+                    windowWidthSizeClass = windowWidthSizeClass,
+                    onRequestReschedule = reschedule,
+                )
+            }
         }
     }
 
