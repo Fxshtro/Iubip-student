@@ -36,13 +36,6 @@ enum class BottomDestination(
         icon = PhosphorIcons.Thin.CalendarDots,
         iconSelected = PhosphorIcons.Fill.CalendarDots,
     ),
-    PROFILE(
-        route = Routes.PROFILE,
-        labelRes = R.string.nav_profile,
-        contentDescriptionRes = R.string.cd_icon_profile,
-        icon = PhosphorIcons.Thin.UserCircle,
-        iconSelected = PhosphorIcons.Fill.UserCircle,
-    ),
     SETTINGS(
         route = Routes.SETTINGS,
         labelRes = R.string.nav_settings,

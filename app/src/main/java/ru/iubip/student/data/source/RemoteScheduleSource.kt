@@ -2,6 +2,7 @@ package ru.iubip.student.data.source
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import ru.iubip.student.BuildConfig
 import ru.iubip.student.data.ScheduleCacheStore
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -19,11 +20,12 @@ import java.net.URLEncoder
  *
  * Без OkHttp и новых зависимостей — обычный [HttpURLConnection] из JDK.
  *
- * @param baseUrl адрес шлюза; по умолчанию `http://10.0.2.2:3000` — так эмулятор
- *   Android видит хост-машину, на которой запущен `node gateway/server.js`
+ * @param baseUrl адрес шлюза; по умолчанию [BuildConfig.GATEWAY_BASE_URL]
+ *   (`http://10.0.2.2:3000`, адрес хост-машины из эмулятора; для демо-сборки
+ *   переопределяется через buildConfigField GATEWAY_BASE_URL)
  */
 class RemoteScheduleSource(
-    private val baseUrl: String = DEFAULT_BASE_URL,
+    private val baseUrl: String = BuildConfig.GATEWAY_BASE_URL,
     private val cache: ScheduleCacheStore? = null,
 ) : ScheduleSource {
 
@@ -49,7 +51,7 @@ class RemoteScheduleSource(
     }
 
     companion object {
-        /** Адрес шлюза по умолчанию (эмулятор → хост-машина). */
+        /** Адрес шлюза по умолчанию (эмулятор → хост-машина), для тестов и fallback. */
         const val DEFAULT_BASE_URL = "http://10.0.2.2:3000"
 
         private const val TIMEOUT_MS = 15_000

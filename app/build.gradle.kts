@@ -16,6 +16,9 @@ android {
         versionCode = 1
         versionName = "0.1.0"
 
+        // Адрес локального шлюза: для демо-сборки заменить на адрес компьютера в аудитории.
+        buildConfigField("String", "GATEWAY_BASE_URL", "\"http://10.0.2.2:3000\"")
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -40,6 +43,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

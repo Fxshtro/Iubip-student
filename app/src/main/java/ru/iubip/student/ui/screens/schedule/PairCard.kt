@@ -32,13 +32,13 @@ import ru.iubip.student.ui.theme.IubipShapes
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
-/** Формат времени в карточке: «08:30». */
+/** Формат времени в карточке: «08:20». */
 private val TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 /**
  * Карточка одной пары.
  *
- * Сверху время «08:30–10:05» и справа «1-я пара» второстепенным цветом,
+ * Сверху время «08:20–09:50» и справа «1-я пара» второстепенным цветом,
  * затем тип занятия «лек.» / «пр.», полужирный предмет, ниже преподаватель и аудитория
  * с маленькими контурными иконками. Без тени и цветной пометки типа занятия.
  *
@@ -145,6 +145,6 @@ fun PairCard(
     }
 }
 
-/** Диапазон времени пары «08:30–10:05» (тире — U+2013). */
+/** Диапазон времени пары «08:20–09:50» (тире — U+2013). */
 internal fun formatRange(start: LocalTime, end: LocalTime): String =
     "${start.format(TIME_FORMAT)}–${end.format(TIME_FORMAT)}"

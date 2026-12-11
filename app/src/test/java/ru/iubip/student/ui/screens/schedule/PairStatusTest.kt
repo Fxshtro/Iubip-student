@@ -14,8 +14,8 @@ class PairStatusTest {
         teacher = "Смирнова Е.А.",
         room = "1-305",
         slot = 1,
-        start = LocalTime.of(8, 30),
-        end = LocalTime.of(10, 5),
+        start = LocalTime.of(8, 20),
+        end = LocalTime.of(9, 50),
     )
     private val date = LocalDate.of(2026, 12, 4)
 
@@ -23,19 +23,19 @@ class PairStatusTest {
     fun `прошедшая пара — end раньше now`() {
         assertEquals(
             PairStatus.PAST,
-            pairStatus(pair, date, date, LocalTime.of(10, 6)),
+            pairStatus(pair, date, date, LocalTime.of(9, 51)),
         )
     }
 
     @Test
     fun `идущая пара — start меньше now меньше end, включая границы`() {
-        assertEquals(PairStatus.ONGOING, pairStatus(pair, date, date, LocalTime.of(8, 30)))
-        assertEquals(PairStatus.ONGOING, pairStatus(pair, date, date, LocalTime.of(10, 5)))
+        assertEquals(PairStatus.ONGOING, pairStatus(pair, date, date, LocalTime.of(8, 20)))
+        assertEquals(PairStatus.ONGOING, pairStatus(pair, date, date, LocalTime.of(9, 50)))
     }
 
     @Test
     fun `будущая пара — now раньше start`() {
-        assertEquals(PairStatus.UPCOMING, pairStatus(pair, date, date, LocalTime.of(8, 29)))
+        assertEquals(PairStatus.UPCOMING, pairStatus(pair, date, date, LocalTime.of(8, 19)))
     }
 
     @Test

@@ -6,7 +6,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
-import ru.iubip.student.data.source.RemoteScheduleSource
+import ru.iubip.student.BuildConfig
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
@@ -31,7 +31,7 @@ interface GroupsRepository {
 
 /** Реализация [GroupsRepository] через HTTP-шлюз, без новых зависимостей. */
 class RemoteGroupsRepository(
-    private val baseUrl: String = RemoteScheduleSource.DEFAULT_BASE_URL,
+    private val baseUrl: String = BuildConfig.GATEWAY_BASE_URL,
     private val json: Json = Json { ignoreUnknownKeys = true },
 ) : GroupsRepository {
 

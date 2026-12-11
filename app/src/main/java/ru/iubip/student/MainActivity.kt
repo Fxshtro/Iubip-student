@@ -36,7 +36,6 @@ import ru.iubip.student.data.ServiceLocator
 import ru.iubip.student.data.SettingsStore
 import ru.iubip.student.ui.components.IubipBottomBar
 import ru.iubip.student.ui.components.IubipSideBar
-import ru.iubip.student.ui.screens.profile.ProfileScreen
 import ru.iubip.student.ui.components.toIubipWindowInfo
 import ru.iubip.student.ui.screens.settings.SettingsScreen
 import ru.iubip.student.ui.screens.schedule.ScheduleScreen
@@ -135,7 +134,6 @@ fun IubipAppContent(
             modifier = navModifier,
         ) {
             composable(Routes.SCHEDULE) { ScheduleScreen(windowWidthSizeClass = windowWidthSizeClass) }
-            composable(Routes.PROFILE) { ProfileScreen(windowWidthSizeClass = windowWidthSizeClass) }
             composable(Routes.SETTINGS) {
                 SettingsScreen(
                     settingsStore = settingsStore,

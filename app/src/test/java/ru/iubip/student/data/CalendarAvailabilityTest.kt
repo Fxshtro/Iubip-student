@@ -166,8 +166,8 @@ class CalendarAvailabilityTest {
             teacher = "Кузнецов Д.С.",
             room = "2-118",
             slot = 1,
-            start = LocalTime.of(8, 30),
-            end = LocalTime.of(10, 5),
+            start = LocalTime.of(8, 20),
+            end = LocalTime.of(9, 50),
         )
     }
 }

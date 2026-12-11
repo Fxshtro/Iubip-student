@@ -572,8 +572,8 @@ private val previewPairs: List<ClassPair> = listOf(
         teacher = "Смирнова Е.А.",
         room = "1-305",
         slot = 1,
-        start = LocalTime.of(8, 30),
-        end = LocalTime.of(10, 5),
+        start = LocalTime.of(8, 20),
+        end = LocalTime.of(9, 50),
     ),
     ClassPair(
         subject = "Математика",
@@ -581,8 +581,8 @@ private val previewPairs: List<ClassPair> = listOf(
         teacher = "Кузнецов Д.С.",
         room = "2-118",
         slot = 2,
-        start = LocalTime.of(10, 15),
-        end = LocalTime.of(11, 50),
+        start = LocalTime.of(10, 0),
+        end = LocalTime.of(11, 30),
     ),
 )
 

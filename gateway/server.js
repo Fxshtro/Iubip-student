@@ -13,10 +13,14 @@
  */
 
 const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
 const { TextDecoder } = require('node:util');
 
 const DBF_URL = process.env.GROUPS_DBF_URL ||
   'https://iubip.ru/upload/iblock/ab7/vr7vuzn1u41ly0mmcs6tah16c2ytu59k.DBF';
+/** Локальная копия DBF на случай отсутствия сети (по умолчанию рядом с server.js). */
+const DBF_LOCAL_FILE = process.env.DBF_LOCAL_FILE || path.join(__dirname, 'schedule.DBF');
 const SCHEDULE_UPSTREAM =
   'http://iubip.ru/local/templates/univer/include/schedule/ajax/read-file-groups.php';
 const WARMUP_PAGE = 'http://iubip.ru/schedule/?special_version=N';
@@ -113,8 +117,32 @@ function normalizeGroup(value) {
   return value.replace(/\s+/gu, ' ').trim();
 }
 
-/** Скачивает DBF с таймаутом и собирает уникальный отсортированный список групп. */
-async function loadGroups() {
+/** Читает локальную копию DBF; отсутствующий файл = пустой список (мягкий no-op). */
+function loadLocalDbf() {
+  try {
+    return fs.readFileSync(DBF_LOCAL_FILE);
+  } catch (error) {
+    log('warn', `Локальный DBF недоступен (${DBF_LOCAL_FILE}): ${error.message}`);
+    return null;
+  }
+}
+
+/** Собирает уникальный отсортированный список групп из сырых значений поля DBF. */
+function groupsFromValues(values) {
+  const groups = new Set();
+  for (const value of values) {
+    const group = normalizeGroup(value);
+    if (group) groups.add(group);
+  }
+  if (groups.size === 0) throw new Error('DBF: список групп пуст');
+
+  const sorted = [...groups].sort((a, b) => a.localeCompare(b, 'ru'));
+  log('info', `DBF: уникальных групп ${sorted.length}, первые 5: ${sorted.slice(0, 5).join(' | ')}`);
+  return sorted;
+}
+
+/** Скачивает DBF с таймаутом. Любая ошибка (сеть, HTTP, пустой список) — fallback. */
+async function fetchDbfGroups() {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   let buffer;
@@ -125,17 +153,35 @@ async function loadGroups() {
   } finally {
     clearTimeout(timer);
   }
+  return groupsFromValues(readDbfField(buffer));
+}
 
-  const groups = new Set();
-  for (const value of readDbfField(buffer)) {
-    const group = normalizeGroup(value);
-    if (group) groups.add(group);
+/**
+ * Загружает группы: сначала с сайта, при неудаче — из локального DBF.
+ * Оба источника проходят один и тот же readDbfField()/groupsFromValues(),
+ * поэтому результат (массив групп) и логика stale/fresh остаются прежними.
+ */
+async function loadGroups() {
+  try {
+    return await fetchDbfGroups();
+  } catch (error) {
+    log('warn', `Не удалось загрузить DBF с сайта (${error.message}); пробуем локальный файл`);
   }
-  if (groups.size === 0) throw new Error('DBF: список групп пуст');
 
-  const sorted = [...groups].sort((a, b) => a.localeCompare(b, 'ru'));
-  log('info', `DBF: уникальных групп ${sorted.length}, первые 5: ${sorted.slice(0, 5).join(' | ')}`);
-  return sorted;
+  const local = loadLocalDbf();
+  if (!local) {
+    // Файла нет — мягкий no-op: пустой список, без «фальшивого» DBF в репозитории.
+    log('warn', 'Локальный DBF отсутствует — список групп остаётся пустым');
+    return [];
+  }
+  try {
+    const groups = groupsFromValues(readDbfField(local));
+    log('warn', `Использован ЛОКАЛЬНЫЙ DBF-файл ${DBF_LOCAL_FILE} — список групп взят офлайн`);
+    return groups;
+  } catch (error) {
+    log('error', `Локальный DBF не прочитан (${DBF_LOCAL_FILE}): ${error.message}`);
+    throw error;
+  }
 }
 
 // ----------------------------------------------------------- groups cache + timer
@@ -357,6 +403,7 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, async () => {
   log('info', `Шлюз слушает http://localhost:${PORT} (Node ${process.version})`);
   log('info', `Источник групп: ${DBF_URL}`);
+  log('info', `Локальный DBF (fallback): ${DBF_LOCAL_FILE}`);
   // Сервер уже слушает: даже при долгой/неудачной загрузке /health отвечает сразу.
   await startGroupsCache();
 });

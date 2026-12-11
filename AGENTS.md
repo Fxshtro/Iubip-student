@@ -38,10 +38,12 @@ Android-приложение (студенческий проект ИУБиП).
 ```
 .
 ├── AGENTS.md
+├── DEMO.md                    # короткая инструкция по запуску демо (шлюз, APK, что показать)
 ├── gateway/                   # Node.js-шлюз iubip.ru (без зависимостей, только http+fetch)
-│   ├── server.js              # GET /api/groups (DBF + кэш + таймер) и /api/schedule?group=..., CORS *, PORT
+│   ├── server.js              # GET /api/groups (DBF + кэш + таймер + локальный fallback) и /api/schedule?group=..., CORS *, PORT
+│   ├── schedule.DBF           # реальная копия DBF института (3,6 МБ) для офлайн-fallback
 │   ├── package.json           # без зависимостей, Node.js 18+
-│   └── README.md              # запуск, DBF-источник, интервал, env, endpoints, примеры curl
+│   └── README.md              # запуск, DBF-источник + локальный fallback, интервал, env, endpoints
 ├── settings.gradle.kts        # rootProject.name = "IubipApp", модуль :app
 ├── build.gradle.kts           # плагины объявлены с apply false (в т.ч. kotlin.serialization)
 ├── gradle/libs.versions.toml  # единый источник версий (version catalog)
@@ -56,7 +58,7 @@ Android-приложение (студенческий проект ИУБиП).
         ├── java/ru/iubip/student/
         │   ├── MainActivity.kt            # ComponentActivity + enableEdgeToEdge + IubipApp()
         │   ├── navigation/
-        │   │   └── BottomDestination.kt   # Routes ("schedule", "profile", "settings") + enum пунктов меню
+        │   │   └── BottomDestination.kt   # Routes ("schedule", "profile", "settings") + enum: SCHEDULE, SETTINGS (профиль скрыт для демо)
         │   ├── data/                      # слой данных (экран его не знает)
         │   │   ├── ScheduleRepository.kt          # interface: schedule(group) + table(group)
         │   │   ├── DefaultScheduleRepository.kt   # источник → JSON → парсер
@@ -73,7 +75,7 @@ Android-приложение (студенческий проект ИУБиП).
         │   │   └── source/
         │   │       ├── ScheduleSource.kt          # fun interface: строку JSON → suspend load(group)
         │   │       ├── RawScheduleSource.kt       # реализация: чтение res/raw
-        │   │       ├── RemoteScheduleSource.kt    # HTTP GET шлюза (HttpURLConnection), сохраняет кеш
+        │   │       ├── RemoteScheduleSource.kt    # HTTP GET шлюза, baseUrl из BuildConfig.GATEWAY_BASE_URL, сохраняет кеш
         │   │       ├── WeekSchedule.kt            # неделя: группа + понедельник + 7 дней
         │   │       ├── ScheduleTable.kt           # ВСЕ недели группы (таблица, dates/dayFor)
         │   │       └── JsonScheduleParser.kt      # разбор ответа сайта: parse(одна) / parseAll(все)
@@ -130,8 +132,15 @@ Android-приложение (студенческий проект ИУБиП).
   Время начала/конца уже посчитано по таблице звонков — экран форматирует только `HH:mm`.
 - **Таблица звонков** — `object BellSchedule` (`data/BellSchedule.kt`), единственное место
   с расписанием звонков. `BellSchedule.bellFor(slot)` / `BellSchedule.bells`:
-  1) 08:30–10:05, 2) 10:15–11:50, 3) 12:00–13:35, 4) 14:15–15:50, 5) 16:00–17:35,
-  6) 17:45–19:20 — **уточнить в деканате**.
+  1) 08:20–09:50, 2) 10:00–11:30, 3) 11:40–13:10, 4) 13:30–15:00, 5) 15:10–16:40,
+  6) 17:00–18:30, 7) 18:40–20:10, 8) 20:20–21:50 — официальная таблица из файла
+  расписания института (никаких «ориентировочных» времён).
+- **Адрес шлюза** — `buildConfigField("String", "GATEWAY_BASE_URL", "\"http://10.0.2.2:3000\"")`
+  в `app/build.gradle.kts` (`buildFeatures.buildConfig = true`). `RemoteScheduleSource`
+  и `RemoteGroupsRepository` используют `BuildConfig.GATEWAY_BASE_URL` как baseUrl
+  по умолчанию; `DEFAULT_BASE_URL` оставлен как константа для тестов/fallback.
+  Для демо-сборки значение заменяется на адрес компьютера в аудитории (или tunnel-URL);
+  пользовательского поля IP в приложении нет. Подробности — `DEMO.md`.
 - **Источник за интерфейсом.** `interface ScheduleRepository`:
   `suspend fun schedule(group): Result<WeekSchedule>` — ОДНА неделя (её использует старый экран);
   `suspend fun table(group): Result<ScheduleTable>` — ВСЕ выложенные недели (источник для календаря).
@@ -209,7 +218,7 @@ Android-приложение (студенческий проект ИУБиП).
   активный день — таблетка `IubipTheme.colors.accentPill`, точка под числом — «сегодня».
   Старт: неделя, где идёт сегодня; дата — сегодня (или понедельник, если сегодня нет в данных).
 - Кнопка календаря скрыта, пока данных нет (загрузка/ошибка).
-- Список карточек `PairCard` в порядке номеров: время «08:30–10:05» и справа «1-я пара»
+- Список карточек `PairCard` в порядке номеров: время «08:20–09:50» и справа «1-я пара»
   второстепенным; строка «тип + предмет» (тип серым, предмет полужирным); преподаватель
   (`Icons.Outlined.Person`) и аудитория (`Icons.Outlined.MeetingRoom`) с мелкими иконками.
 - Пустой день — иконка календаря + «Пар нет» по центру (`EmptyDay`).
@@ -344,7 +353,8 @@ compact, inlineSubtitle, topGap, onTitleClick, titleIcon, titleIconContentDescri
   неактивного состояния и `iconSelected` (fill) для активного. Расписание —
   `CalendarDots` (календарь с точками), профиль — `UserCircle` (персона в круге),
   настройки — `Gear` (шестерёнка), как в референсе интерфейса. Порядок пунктов:
-  `SCHEDULE, PROFILE, SETTINGS` (настройки последними). Material Icons в проекте
+  `SCHEDULE, SETTINGS` — `PROFILE` убран из `BottomDestination` и из NavHost для демо,
+  но `Routes.PROFILE` и файлы профиля остаются в проекте. Material Icons в проекте
   больше не используются.
 - **Клики без стандартной ряби.** И в панели, и в чипах дней недели используется
   `clickable(interactionSource = null, indication = null)`: Android не должен рисовать
@@ -711,6 +721,12 @@ Node.js 18+). Запуск: `node gateway/server.js`, порт `3000` или `PO
 схлопывание пробелов), список уникален и отсортирован через `localeCompare('ru')`.
 Свой минимальный dBase III/IV-парсер: заголовок 32 байта, дескрипторы полей по 32 байта,
 записи фиксированной длины, флаг удаления `0x2A`. npm-зависимостей нет.
+**Локальный fallback:** если загрузка с сайта упала (сеть, HTTP не 2xx, пустой список
+или битый файл), шлюз читает `gateway/schedule.DBF` (env `DBF_LOCAL_FILE`, по умолчанию
+файл рядом с `server.js`) тем же `readDbfField()`: тот же массив групп, тот же stale/fresh.
+Отсутствующий файл — мягкий no-op (пустой список + предупреждение в логах), фейковых
+DBF в репозитории нет. Реальный DBF института (3,6 МБ, 6009 записей) скачан и лежит
+в `gateway/schedule.DBF` — демо работает без сети. Подробности — `DEMO.md` и `gateway/README.md`.
 
 **Кэш:** при старте список грузится в память, затем обновляется каждые **30 минут**
 (константа `GROUPS_REFRESH_MS`, переопределяется env; для проверки таймера —
@@ -761,9 +777,9 @@ Node.js 18+). Запуск: `node gateway/server.js`, порт `3000` или `PO
 ## Настройки и уведомления
 
 ### Навигация
-Третий маршрут `Routes.SETTINGS = "settings"` добавлен в `BottomDestination` **последним**:
-порядок `SCHEDULE, PROFILE, SETTINGS` — в нижней панели «Настройки» третий справа, в боковом
-рейле горизонтали/планшета — последний вниз. `startDestination` остаётся `"schedule"`.
+Маршрут `Routes.SETTINGS = "settings"` добавлен в `BottomDestination` **последним**:
+порядок пунктов `SCHEDULE, SETTINGS` — `PROFILE` скрыт для демо (удалён из enum и NavHost,
+файлы и константа маршрута сохранены). `startDestination` остаётся `"schedule"`.
 Разрешение `POST_NOTIFICATIONS` НЕ запрашивается при старте; запрос происходит только по
 тапу на переключатель «Напоминания о парах». При отказе переключатель возвращается в выкл
 и показывается Snackbar.
