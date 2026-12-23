@@ -40,7 +40,7 @@
     <string name="cd_icon_settings">Иконка раздела «Настройки»</string>
 
     <!-- Расписание: шапка -->
-    <string name="schedule_group">К3И1(9)</string>
+    <string name="schedule_group">К2И1(11),К3И1(9)</string>
     <string name="schedule_week_range">Учебная неделя %1$s — %2$s</string>
 
     <!-- Расписание: лента дней -->

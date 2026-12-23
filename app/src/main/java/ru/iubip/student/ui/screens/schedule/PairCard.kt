@@ -1,5 +1,6 @@
 package ru.iubip.student.ui.screens.schedule
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,10 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -65,25 +63,17 @@ fun PairCard(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .alpha(cardAlpha)
-            // Акцентная обводка 1 dp только у идущей сейчас пары; текста и иконок не трогаем.
-            .then(
-                if (status == PairStatus.ONGOING) {
-                    Modifier.drawBehind {
-                        drawRoundRect(
-                            color = accent,
-                            style = Stroke(width = 1.dp.toPx()),
-                            cornerRadius = CornerRadius(
-                                IubipShapes.Card.topStart.toPx(size, this),
-                            ),
-                        )
-                    }
-                } else {
-                    Modifier
-                },
-            ),
+            .alpha(cardAlpha),
         shape = IubipShapes.Card,
         color = MaterialTheme.colorScheme.surface,
+        // Акцентная обводка 2 dp только у идущей сейчас пары, по всему периметру.
+        // border у Surface рисуется поверх формы карточки, в т.ч. по верхней стороне
+        // (drawBehind + Stroke терял верхнюю линию и выглядел как «три стороны»).
+        border = if (status == PairStatus.ONGOING) {
+            BorderStroke(2.dp, accent)
+        } else {
+            null
+        },
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
     ) {

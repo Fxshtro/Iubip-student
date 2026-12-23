@@ -1,19 +1,38 @@
 # AGENTS.md — IubipApp
 
-Android-приложение (студенческий проект ИУБиП). Экран «Расписание» работает на локальных
-тестовых данных (JSON в `res/raw`) и, при выборе группы по стрелке в шапке, на живом
-расписании iubip.ru (собственный Node.js-шлюз + локальный кеш); экран «О себе» — на
-тестовых данных профиля; оба оформлены в дизайне с акцентом #0F48AD.
+Android-приложение (студенческий проект ИУБиП). Экран «Расписание» по умолчанию ходит
+напрямую на публичный HTTPS-эндпоинт iubip.ru (`POST …/read-file-groups.php`, без шлюза,
+логина, пароля и cookie) и кэширует ответ для офлайн-просмотра; локальные тестовые данные
+`res/raw` остаются как запасной источник. Экран «О себе» — на тестовых данных профиля;
+оба оформлены в дизайне с акцентом #0F48AD.
 
-> **Статус данных:** по умолчанию старт — тестовые пары К3И1(9) (2 недели, прошлая удалена
-> намеренно). Стрелка вниз рядом с названием группы открывает лист выбора групп: список
-> приходит из DBF-файла института через `gateway/`, расписание кэшируется и показывается
-> без сети. Календарь выбора даты и листание неделями — СДЕЛАНО.
+> **Статус данных:** по умолчанию старт — живое расписание группы `К2И1(11),К3И1(9)`
+> (`ServiceLocator.START_GROUP` / `R.string.schedule_group`), реально присутствующей в
+> каталоге сайта. Стрелка вниз рядом с названием группы открывает лист выбора групп:
+> список приходит напрямую с iubip.ru (`do=groups`, 4 академии, все 108 групп сайта),
+> расписание (`do=schedule`) кэшируется и показывается без сети. Пустой ответ `[]`
+> (у группы нет расписания) не считается успешным и не пишется в кеш. Шлюз и локальный IP
+> для демо не требуются. Календарь выбора даты и листание неделями — СДЕЛАНО.
+> Локальные тестовые данные `К3И1(9)` (2 недели, прошлая удалена намеренно) остаются
+> в `res/raw` и доступны при `ServiceLocator.useRemote = false`.
 > Профиль (`ProfileSample.kt`) — тестовые ФИО и поля, источником позже станет Moodle.
 > **Выбор группы не сохраняется как настройка**; на диск пишется только кеш публичного
 > расписания, чтобы оно работало офлайн.
 > **Настройки** (уведомления, обновление, тема) хранятся отдельно — в SharedPreferences
 > `settings` (см. раздел «Настройки и уведомления»).
+
+> **Прямой доступ к iubip.ru (текущий default):** `DirectIubipScheduleSource` и
+> `DirectGroupsRepository` работают с `https://www.iubip.ru/local/templates/univer/include/schedule/ajax/read-file-groups.php`
+> через `HttpURLConnection` (`POST`, `Content-Type: application/x-www-form-urlencoded`,
+> таймаут 15 с). `do=groups` → `{ "<Академия>": { "<Группа>": 1, … } }` (4 академии,
+> 108 групп); `do=schedule&group=<URLEncoder.encode(group, "UTF-8")>` → JSON в формате
+> `JsonScheduleParser`, работает для всех групп сайта, включая составные
+> (`К3Ю1(9),К3Ю2(9)`). Ответ `[]`/`{}` отбрасывается (`isUsableResponse`), чтобы
+> отсутствие пар не закрепилось в кеше; наличие конкретной группы проверяет `JsonScheduleParser`.
+> Логин/пароль/cookie не нужны; CORS не применяется, т.к. это
+> нативное приложение. `gateway/` и `BuildConfig.GATEWAY_BASE_URL` остаются в файлах,
+> но отключены от default-пути (`RemoteScheduleSource`, `RemoteGroupsRepository`
+> сохранены для будущей серверной части).
 
 ## Стек и версии
 
@@ -38,7 +57,7 @@ Android-приложение (студенческий проект ИУБиП).
 ```
 .
 ├── AGENTS.md
-├── DEMO.md                    # короткая инструкция по запуску демо (шлюз, APK, что показать)
+├── DEMO.md                    # короткая инструкция по запуску демо (APK, что показать, офлайн)
 ├── gateway/                   # Node.js-шлюз iubip.ru (без зависимостей, только http+fetch)
 │   ├── server.js              # GET /api/groups (DBF + кэш + таймер + локальный fallback) и /api/schedule?group=..., CORS *, PORT
 │   ├── schedule.DBF           # реальная копия DBF института (3,6 МБ) для офлайн-fallback
@@ -64,7 +83,8 @@ Android-приложение (студенческий проект ИУБиП).
         │   │   ├── DefaultScheduleRepository.kt   # источник → JSON → парсер
         │   │   ├── CachedScheduleRepository.kt    # кеш → сеть, статус Fresh/Stale/Waiting
         │   │   ├── ScheduleCacheStore.kt          # SharedPreferences: сырой JSON + время + группа
-        │   │   ├── GroupsRepository.kt            # interface + RemoteGroupsRepository (академии/группы)
+        │   │   ├── GroupsRepository.kt            # interface + RemoteGroupsRepository (шлюз, не default)
+        │   │   ├── DirectGroupsRepository.kt      # default: POST do=groups напрямую на iubip.ru
         │   │   ├── CalendarAvailability.kt        # доступность дат для календаря (чистые функции)
         │   │   ├── BellSchedule.kt                # ТАБЛИЦА ЗВОНОКОВ (единственное место)
         │   │   ├── ServiceLocator.kt              # ручной DI: репозиторий по Context
@@ -75,7 +95,8 @@ Android-приложение (студенческий проект ИУБиП).
         │   │   └── source/
         │   │       ├── ScheduleSource.kt          # fun interface: строку JSON → suspend load(group)
         │   │       ├── RawScheduleSource.kt       # реализация: чтение res/raw
-        │   │       ├── RemoteScheduleSource.kt    # HTTP GET шлюза, baseUrl из BuildConfig.GATEWAY_BASE_URL, сохраняет кеш
+        │   │       ├── DirectIubipScheduleSource.kt # default: POST do=schedule на iubip.ru, сохраняет кеш
+        │   │       ├── RemoteScheduleSource.kt    # шлюз (BuildConfig.GATEWAY_BASE_URL), не default
         │   │       ├── WeekSchedule.kt            # неделя: группа + понедельник + 7 дней
         │   │       ├── ScheduleTable.kt           # ВСЕ недели группы (таблица, dates/dayFor)
         │   │       └── JsonScheduleParser.kt      # разбор ответа сайта: parse(одна) / parseAll(все)
@@ -110,8 +131,10 @@ Android-приложение (студенческий проект ИУБиП).
         │       └── theme/                         # Color.kt, Theme.kt, Type.kt, Shape.kt
         ├── test/java/ru/iubip/student/          # JUnit4 unit-тесты (без Android)
         │   ├── data/CalendarAvailabilityTest.kt       # состояния дат, границы ноября 2026
+        │   ├── data/DirectGroupsRepositoryTest.kt     # разбор do=groups (2 академии, сортировка, ошибки)
         │   ├── data/DefaultScheduleRepositoryTest.kt  # table() и schedule() на тестовом файле
         │   ├── data/source/JsonScheduleParserTest.kt  # разбор всех недель, неполные данные
+        │   ├── data/source/DirectIubipScheduleSourceTest.kt # конфигурация POST-источника
         │   └── ui/screens/schedule/ScheduleViewModelTest.kt # неделя/дата в VM: выбор, свайп, границы + selectGroup
         └── res/
             ├── raw/schedule_k3i1_9.json   # тестовое расписание К3И1(9): ДВЕ недели, формат сайта
@@ -135,12 +158,14 @@ Android-приложение (студенческий проект ИУБиП).
   1) 08:20–09:50, 2) 10:00–11:30, 3) 11:40–13:10, 4) 13:30–15:00, 5) 15:10–16:40,
   6) 17:00–18:30, 7) 18:40–20:10, 8) 20:20–21:50 — официальная таблица из файла
   расписания института (никаких «ориентировочных» времён).
-- **Адрес шлюза** — `buildConfigField("String", "GATEWAY_BASE_URL", "\"http://10.0.2.2:3000\"")`
-  в `app/build.gradle.kts` (`buildFeatures.buildConfig = true`). `RemoteScheduleSource`
-  и `RemoteGroupsRepository` используют `BuildConfig.GATEWAY_BASE_URL` как baseUrl
-  по умолчанию; `DEFAULT_BASE_URL` оставлен как константа для тестов/fallback.
-  Для демо-сборки значение заменяется на адрес компьютера в аудитории (или tunnel-URL);
-  пользовательского поля IP в приложении нет. Подробности — `DEMO.md`.
+- **Адрес данных по умолчанию** — `DirectIubipScheduleSource.ENDPOINT_URL` =
+  `https://www.iubip.ru/local/templates/univer/include/schedule/ajax/read-file-groups.php`.
+  `ServiceLocator` по умолчанию (`useRemote = true`) собирает `DirectIubipScheduleSource`
+  + `DirectGroupsRepository` + `CachedScheduleRepository` + `ScheduleCacheStore`.
+  `gateway/` и `buildConfigField("String", "GATEWAY_BASE_URL", …)` в `app/build.gradle.kts`
+  (`buildFeatures.buildConfig = true`) оставлены в файлах, но не используются default-путем:
+  `RemoteScheduleSource` / `RemoteGroupsRepository` сохранены на будущее. Никаких IP/Wi-Fi
+  к ноутбуку для демо не требуется — нужен только интернет на телефоне (или кеш офлайн).
 - **Источник за интерфейсом.** `interface ScheduleRepository`:
   `suspend fun schedule(group): Result<WeekSchedule>` — ОДНА неделя (её использует старый экран);
   `suspend fun table(group): Result<ScheduleTable>` — ВСЕ выложенные недели (источник для календаря).
@@ -197,7 +222,8 @@ Android-приложение (студенческий проект ИУБиП).
   «Монолитной серой» заливкой UI-календарь рисует именно `UNAVAILABLE`; `AVAILABLE_EMPTY`
   показывается как доступный день с пустым расписанием («Пар нет»).
 - **Тесты.** `app/src/test/java/...`, JUnit4 (`junit:junit:4.13.2` из version catalog), без Android
-  и Robolectric: `./gradlew testDebugUnitTest` (**43 теста**: 35 исходных + 8 новых (PairStatusTest, NotificationSchedulerTest)).
+  и Robolectric: `./gradlew testDebugUnitTest` (**52 теста**: 43 исходных + 9 новых
+  (DirectGroupsRepositoryTest, DirectIubipScheduleSourceTest)).
   `ScheduleViewModelTest` — единственный, что зависит от `viewModelScope`: там подменяется
   `Dispatchers.Main` через `kotlinx-coroutines-test` (testImplementation, см. version catalog)
   и в ViewModel подаётся `initialState` с уже загруженной таблицей. Тесты разбора читают настоящий файл
@@ -206,7 +232,7 @@ Android-приложение (студенческий проект ИУБиП).
 
 ## Экран «Расписание»
 
-- Шапка: группа **К3И1(9)** на старте (`R.string.schedule_group`), после выбора — выбранная
+- Шапка: группа **К2И1(11),К3И1(9)** на старте (`R.string.schedule_group`), после выбора — выбранная
   группа с сайта; **название + стрелка вниз — кликабельная область, тап открывает лист выбора
   группы** (Phosphor `CaretDown` regular, 20 dp в портрете / 16 dp в compact,
   `contentDescription` `R.string.cd_select_group`). Справа в той же строке — индикатор
@@ -690,15 +716,15 @@ pathData продублирован в `PhosphorIcons.kt` и в `res/drawable` �
 - **Лист:** `ModalBottomSheet` («Выбрать группу»), поиск (`TextField`) фильтрует по подстроке
   без учёта регистра, список сгруппирован по академиям (`AcademyGroups.name` → заголовок,
   `groups` → строки). Загрузка — индикатор; ошибка — «Не удалось получить список групп» + повтор.
-- **Переключение источника:** `ServiceLocator.useRemote` (только в памяти, по умолчанию `false`).
-  При выборе группы экран выставляет `true`, передаёт в `ScheduleViewModel.selectGroup(name,
-  newRepository)` репозиторий из `ServiceLocator.cachedScheduleRepository(context)` и тем самым
-  меняет источник внутри уже существующего ViewModel. Шапка показывает имя группы КАК В DBF
-  (например `К2И1(11),К3И1(9)`). При старте без кеша — как раньше, `К3И1(9)` на локальных данных.
-- **Сеть без зависимостей:** `RemoteScheduleSource` — `HttpURLConnection`, базовый URL
-  `http://10.0.2.2:3000` (эмулятор → хост). `GroupsRepository` / `RemoteGroupsRepository` —
-  `GET /api/groups`, разбор через уже подключённый kotlinx.serialization. OkHttp/Hilt не добавлялись.
-  В манифесте — `INTERNET` и `usesCleartextTraffic="true"` (локальный HTTP-шлюз).
+- **Переключение источника:** `ServiceLocator.useRemote` (только в памяти, по умолчанию `true` —
+  прямой iubip.ru). При выборе группы экран выставляет `true`, передаёт в
+  `ScheduleViewModel.selectGroup(name, newRepository)` репозиторий из
+  `ServiceLocator.cachedScheduleRepository(context)` и тем самым меняет источник внутри уже
+  существующего ViewModel. Шапка показывает имя группы КАК НА САЙТЕ (например `К3Ю1(9),К3Ю2(9)`).
+- **Сеть без зависимостей:** `DirectIubipScheduleSource` и `DirectGroupsRepository` —
+  `HttpURLConnection` POST на `https://www.iubip.ru/.../read-file-groups.php`, разбор групп
+  через уже подключённый kotlinx.serialization. OkHttp/Hilt не добавлялись. В манифесте —
+  `INTERNET`.
 - **Иконки Phosphor:** `CaretDown`, `Check`, `WarningCircle`, `CircleDashed`, `X`
   (regular, 256×256) — SVG из `phosphor-icons/core` → `res/drawable/ic_phosphor_*.xml` +
   pathData в `PhosphorIcons.kt` (обе стороны обновлять вместе). `SlidersHorizontal` удалён
@@ -710,10 +736,12 @@ pathData продублирован в `PhosphorIcons.kt` и в `res/drawable` �
 и название обрезается («БДК1…»). Название получает `weight(1f)`, action прижимается
 к правому краю сам. Проверено на скриншоте после выбора группы.
 
-## Шлюз iubip.ru (`gateway/`)
+## Шлюз iubip.ru (`gateway/`, не используется по умолчанию)
 
 Отдельное Node.js-приложение без зависимостей (только `node:http`, `fetch`, `TextDecoder`,
-Node.js 18+). Запуск: `node gateway/server.js`, порт `3000` или `PORT`. CORS `*`, логи в stdout.
+Node.js 18+). Осталось в репозитории для будущей серверной части; приложение по умолчанию
+ходит напрямую на iubip.ru и шлюз не запускает. Запуск вручную: `node gateway/server.js`,
+порт `3000` или `PORT`. CORS `*`, логи в stdout.
 
 **Источник списка групп — DBF-файл института (cp1251), не AJAX:**
 `https://iubip.ru/upload/iblock/ab7/vr7vuzn1u41ly0mmcs6tah16c2ytu59k.DBF`
@@ -726,7 +754,7 @@ Node.js 18+). Запуск: `node gateway/server.js`, порт `3000` или `PO
 файл рядом с `server.js`) тем же `readDbfField()`: тот же массив групп, тот же stale/fresh.
 Отсутствующий файл — мягкий no-op (пустой список + предупреждение в логах), фейковых
 DBF в репозитории нет. Реальный DBF института (3,6 МБ, 6009 записей) скачан и лежит
-в `gateway/schedule.DBF` — демо работает без сети. Подробности — `DEMO.md` и `gateway/README.md`.
+в `gateway/schedule.DBF`. Подробности — `gateway/README.md`.
 
 **Кэш:** при старте список грузится в память, затем обновляется каждые **30 минут**
 (константа `GROUPS_REFRESH_MS`, переопределяется env; для проверки таймера —
@@ -753,9 +781,9 @@ DBF в репозитории нет. Реальный DBF института (3
   `last_group` последнего успешного ответа. DataStore в проекте не подключён, новых зависимостей
   не добавляли. Это НЕ настройка выбора группы, а только офлайн-копия публичного расписания.
 - **Загрузка:** `CachedScheduleRepository.loadWithStatus(group, onOutcome)` — двухфазная:
-  1) сразу читает кеш и показывает его (`LoadOutcome.Stale(updatedAt)`) или сообщает
-     `LoadOutcome.Waiting`, если кеша нет;
-  2) затем тянет сеть; успех → `LoadOutcome.Fresh`, кеш обновляется `RemoteScheduleSource`;
+   1) сразу читает кеш и показывает его (`LoadOutcome.Stale(updatedAt)`) или сообщает
+      `LoadOutcome.Waiting`, если кеша нет;
+   2) затем тянет сеть; успех → `LoadOutcome.Fresh`, кеш обновляется `DirectIubipScheduleSource`;
      ошибка → уже показанный кеш остаётся, статус снова `Stale`. Если кеша нет и сеть упала —
      экран показывает обычную заглушку ошибки.
   `ScheduleViewModel` хранит `ScheduleUiState.freshness` и `lastUpdatedAt`. При `selectGroup`
@@ -819,16 +847,17 @@ Compose подписывается через `collectAsState()`. `IubipAppTheme
 ### Визуальный статус пар
 `PairStatus` (`ui/screens/schedule/PairStatus.kt`) — чистая функция
 `pairStatus(pair, selectedDate, nowDate, nowTime)`: `PAST` (`end < now`, alpha 0.45),
-`ONGOING` (`start <= now <= end`, акцентная обводка 1 dp из `IubipTheme.colors.primary`),
+`ONGOING` (`start <= now <= end`, акцентная обводка 2 dp из `MaterialTheme.colorScheme.primary`
+через `Surface.border = BorderStroke(...)`, по всему периметру включая верхнюю сторону),
 `UPCOMING` (без изменений). Статус считается **только если `selectedDate == сегодня`**;
 для остальных дней все пары обычные. Время обновляется раз в 60 секунд, пока экран
 в фронте (`Lifecycle.Event.ON_RESUME` / `ON_PAUSE` + `LaunchedEffect` с `delay(60_000)`),
 в фоне таймера нет. Текст карточек и иконки не меняются.
 
 ### Тесты
-Добавлены `NotificationSchedulerTest` (окно 24 ч, прошедшие, 00:00, стабильный ID)
-и `PairStatusTest` (границы `start`/`end`, другой день, без времени). Итого **43 теста**,
-все зелёные.
+Добавлены `NotificationSchedulerTest` (окно 24 ч, прошедшие, 00:00, стабильный ID),
+`PairStatusTest` (границы `start`/`end`, другой день, без времени),
+`DirectGroupsRepositoryTest` и `DirectIubipScheduleSourceTest`. Итого **51 тест**, все зелёные.
 
 ## Ограничения текущего этапа
 

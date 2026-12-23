@@ -1,8 +1,8 @@
 package ru.iubip.student.data
 
 import android.content.Context
+import ru.iubip.student.data.source.DirectIubipScheduleSource
 import ru.iubip.student.data.source.RawScheduleSource
-import ru.iubip.student.data.source.RemoteScheduleSource
 
 /**
  * Простейший ручной DI-контейнер приложения.
@@ -11,7 +11,12 @@ import ru.iubip.student.data.source.RemoteScheduleSource
  */
 object ServiceLocator {
 
-    private const val DEFAULT_GROUP = "К3И1(9)"
+    /**
+     * Стартовая группа живого режима — реальная группа из каталога iubip.ru
+     * (`do=groups`), для которой сайт отдаёт актуальное расписание.
+     * Тестовая `К3И1(9)` остаётся только в локальном `res/raw` (RawScheduleSource.GROUP).
+     */
+    private const val DEFAULT_GROUP = "К2И1(11),К3И1(9)"
 
     @Volatile
     private var localRepository: ScheduleRepository? = null
@@ -32,15 +37,20 @@ object ServiceLocator {
     private var notificationScheduler: NotificationScheduler? = null
 
     /**
-     * Переключатель источника расписания: `false` (по умолчанию) → локальные тестовые
-     * данные [RawScheduleSource] из `res/raw`, `true` → живое расписание через шлюз
-     * с локальным кешем. Включается при выборе группы по стрелке в шапке.
+     * Переключатель источника расписания: `false` → локальные тестовые данные
+     * [RawScheduleSource] из `res/raw`, `true` → живое расписание напрямую с iubip.ru
+     * ([DirectIubipScheduleSource]) с локальным кешем — значение по умолчанию.
+     * `false` оставляет локальные тестовые данные `res/raw` как запасной источник.
      * Флаг живёт только в памяти процесса: выбор группы НЕ сохраняется как настройка.
      */
     @Volatile
-    var useRemote: Boolean = false
+    var useRemote: Boolean = true
 
-    /** Группа по умолчанию на старте (локальные данные, без сети). */
+    /**
+     * Группа по умолчанию на старте живого режима (напрямую с iubip.ru).
+     * RemoteScheduleSource / RemoteGroupsRepository (шлюз) сохранены в проекте для
+     * будущей серверной части, но в default-графе не используются.
+     */
     const val START_GROUP: String = DEFAULT_GROUP
 
     fun cacheStore(context: Context): ScheduleCacheStore {
@@ -65,7 +75,7 @@ object ServiceLocator {
     }
 
     /**
-     * Стартовая группа. По умолчанию — локальные тестовые данные К3И1(9).
+     * Стартовая группа. По умолчанию — [START_GROUP] (реальная группа с сайта).
      * Если же в кеше есть сохранённое расписание другой группы, показываем его:
      * это НЕ сохранение пользовательского выбора как настройки, а восстановление
      * закэшированных данных, чтобы расписание работало без сети после перезапуска.
@@ -97,17 +107,17 @@ object ServiceLocator {
         return remoteRepository ?: synchronized(this) {
             remoteRepository ?: CachedScheduleRepository(
                 remote = DefaultScheduleRepository(
-                    source = RemoteScheduleSource(cache = cacheStore(context)),
+                    source = DirectIubipScheduleSource(cache = cacheStore(context)),
                 ),
                 cache = cacheStore(context),
             ).also { remoteRepository = it }
         }
     }
 
-    /** Репозиторий списка групп (только через шлюз). */
+    /** Репозиторий списка групп напрямую с iubip.ru (`do=groups`). */
     fun groupsRepository(): GroupsRepository {
         return groupsRepository ?: synchronized(this) {
-            groupsRepository ?: RemoteGroupsRepository().also { groupsRepository = it }
+            groupsRepository ?: DirectGroupsRepository().also { groupsRepository = it }
         }
     }
 }

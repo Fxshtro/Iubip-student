@@ -90,8 +90,7 @@ fun ScheduleScreen(
 ) {
     val context = LocalContext.current
     val cachedGroup = remember { ServiceLocator.initialGroup(context.applicationContext) }
-    val group = stringResource(R.string.schedule_group)
-    val startGroup = if (cachedGroup == ServiceLocator.START_GROUP) group else cachedGroup
+    val startGroup = cachedGroup ?: stringResource(R.string.schedule_group)
     val viewModel: ScheduleViewModel = viewModel(
         key = startGroup,
         factory = ScheduleViewModel.factory(context.applicationContext, startGroup),
